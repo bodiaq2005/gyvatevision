@@ -1,11 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Archive, ArrowRight, Award, CalendarDays, ChevronRight, Globe2,
   Home, Menu, Music2, Shield, Sparkles, Trophy, Vote, X
 } from 'lucide-react'
-import { isSupabaseConfigured } from './lib/supabase'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
+import AdminPanel from './AdminPanel'
+import type { Session } from '@supabase/supabase-js'
 
-type Page = 'home' | 'issues' | 'voting' | 'results' | 'archive'
+type Page = 'home' | 'issues' | 'voting' | 'results' | 'archive' | 'admin'
+
+type Issue = {
+  id: string
+  issue_number: number
+  title: string
+  status: 'draft' | 'voting' | 'completed' | 'published'
+  event_date: string | null
+}
 
 const navigation: { id: Page; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Головна', icon: Home },
@@ -15,9 +25,39 @@ const navigation: { id: Page; label: string; icon: typeof Home }[] = [
   { id: 'archive', label: 'Архів', icon: Archive },
 ]
 
+const statusLabels: Record<Issue['status'], string> = {
+  draft: 'Підготовка',
+  voting: 'Голосування',
+  completed: 'Завершено',
+  published: 'Опубліковано',
+}
+
 function App() {
   const [page, setPage] = useState<Page>('home')
   const [mobileMenu, setMobileMenu] = useState(false)
+  const [session, setSession] = useState<Session | null>(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    supabase.auth.getSession().then(({ data }) => { if (active) setSession(data.session) })
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession))
+    return () => { active = false; listener.subscription.unsubscribe() }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function checkAdmin() {
+      if (!supabase || !session) { setIsAdmin(false); return }
+      const { data } = await supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle()
+      if (active) setIsAdmin(data?.role === 'admin')
+    }
+    void checkAdmin()
+    return () => { active = false }
+  }, [session])
+
+  const visibleNavigation = [...navigation, { id: 'admin' as Page, label: isAdmin ? 'Адмінпанель' : 'Вхід адміністратора', icon: Shield }]
 
   const selectPage = (next: Page) => {
     setPage(next)
@@ -35,7 +75,7 @@ function App() {
 
         <div className="nav-caption">МЕНЮ</div>
         <nav className="main-nav">
-          {navigation.map(({ id, label, icon: Icon }) => (
+          {visibleNavigation.map(({ id, label, icon: Icon }) => (
             <button key={id} className={`nav-link ${page === id ? 'active' : ''}`} onClick={() => selectPage(id)}>
               <Icon size={18} strokeWidth={1.8} /><span>{label}</span>
               {page === id && <span className="active-dot" />}
@@ -57,7 +97,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <button className="icon-button mobile-menu-button" onClick={() => setMobileMenu(true)} aria-label="Відкрити меню"><Menu /></button>
-          <div className="breadcrumb">GYVATĖVISION <ChevronRight size={14} /> <span>{navigation.find(item => item.id === page)?.label}</span></div>
+          <div className="breadcrumb">GYVATĖVISION <ChevronRight size={14} /> <span>{visibleNavigation.find(item => item.id === page)?.label ?? (page === 'admin' ? 'Адмінпанель' : '')}</span></div>
           <div className="topbar-right"><span className="edition-label"><Globe2 size={15} /> МІЖНАРОДНИЙ КОНКУРС</span><div className="avatar">GV</div></div>
         </header>
 
@@ -71,6 +111,7 @@ function App() {
           {page === 'voting' && <PlaceholderPage icon={<Vote />} title="Голосування" description="Тут буде форма голосування з перевіркою правил на сервері Supabase." />}
           {page === 'results' && <PlaceholderPage icon={<Trophy />} title="Результати" description="Тут відображатимуться офіційні результати опублікованих випусків." />}
           {page === 'archive' && <PlaceholderPage icon={<Archive />} title="Архів" description="Історія випусків, учасників, пісень і переможців конкурсу." />}
+          {page === 'admin' && supabase && <AdminPanel supabase={supabase} session={session} onSignOut={() => supabase.auth.signOut()} />}
           <footer className="page-footer"><span>GYVATĖVISION</span><span>МУЗИКА ОБ'ЄДНУЄ СВІТ</span><span>© 2026</span></footer>
         </div>
       </main>
@@ -79,11 +120,69 @@ function App() {
 }
 
 function HomePage({ onNavigate }: { onNavigate: (page: Page) => void }) {
+  const [issue, setIssue] = useState<Issue | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+
+  useEffect(() => {
+    let isActive = true
+
+    async function loadCurrentIssue() {
+      if (!supabase) {
+        if (isActive) {
+          setLoadError('Supabase ще не налаштовано для цього середовища.')
+          setLoading(false)
+        }
+        return
+      }
+
+      const { data, error } = await supabase
+        .from('issues')
+        .select('id, issue_number, title, status, event_date')
+        .neq('issue_number', 999)
+        .order('issue_number', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (!isActive) return
+
+      if (error) {
+        setLoadError(`Помилка Supabase (${error.code || 'без коду'}): ${error.message}`)
+      } else {
+        setIssue(data as Issue | null)
+      }
+      setLoading(false)
+    }
+
+    loadCurrentIssue()
+    return () => { isActive = false }
+  }, [])
+
   return (
     <>
       <section className="welcome-row">
         <div><div className="eyebrow"><span /> ВАША МУЗИЧНА СЦЕНА</div><h1>Музика не має<br /><em>кордонів.</em></h1><p className="welcome-copy">Світ талантів, країн і музики — на одній сцені.</p></div>
         <div className="hero-art" aria-hidden="true"><div className="hero-ring ring-one" /><div className="hero-ring ring-two" /><div className="hero-orb"><Music2 size={54} strokeWidth={1.1} /></div><span className="hero-star star-a">✳</span><span className="hero-star star-b">✦</span><span className="hero-orbit-label">EST. GYVATĖVISION</span></div>
+      </section>
+
+      <section className="current-issue-panel">
+        <div className="current-issue-heading">
+          <div><div className="eyebrow">ЗАРАЗ У GYVATĖVISION</div><h2>Поточний випуск</h2></div>
+          {issue && <span className={`issue-status status-${issue.status}`}>{statusLabels[issue.status]}</span>}
+        </div>
+        {loading ? (
+          <p className="issue-message">Завантажуємо дані з Supabase…</p>
+        ) : loadError ? (
+          <p className="issue-message issue-error">{loadError}</p>
+        ) : issue ? (
+          <div className="current-issue-details">
+            <div className="issue-number">#{issue.issue_number}</div>
+            <div className="issue-copy"><strong>{issue.title}</strong><span>{issue.event_date ? new Date(issue.event_date).toLocaleDateString('uk-UA') : 'Дата поки не вказана'}</span></div>
+            <button className="issue-open-button" onClick={() => onNavigate('issues')}>Переглянути випуски <ArrowRight size={16} /></button>
+          </div>
+        ) : (
+          <p className="issue-message">Поки що немає випусків для відображення.</p>
+        )}
       </section>
 
       <section className="section-heading"><div><div className="eyebrow">ПОЧНИ ЗВІДСИ</div><h2>Твій GyvatėVision</h2></div><span className="section-index">01 / 04</span></section>
