@@ -121,7 +121,7 @@ function HomePage({ onNavigate }: { onNavigate: (page: Page) => void }) {
       if (!isActive) return
 
       if (error) {
-        setLoadError('Не вдалося завантажити дані випуску. Перевірте доступ до таблиці issues у Supabase.')
+        setLoadError(`Помилка Supabase (${error.code || 'без коду'}): ${error.message}`)
       } else {
         setIssue(data as Issue | null)
       }
