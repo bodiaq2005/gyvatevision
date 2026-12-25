@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'\nimport type { FormEvent } from 'react'
 import type { SupabaseClient, Session } from '@supabase/supabase-js'
 
 type Issue = {
