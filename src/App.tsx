@@ -1,11 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Archive, ArrowRight, Award, CalendarDays, ChevronRight, Globe2,
   Home, Menu, Music2, Shield, Sparkles, Trophy, Vote, X
 } from 'lucide-react'
-import { isSupabaseConfigured } from './lib/supabase'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 type Page = 'home' | 'issues' | 'voting' | 'results' | 'archive'
+
+type Issue = {
+  id: string
+  issue_number: number
+  title: string
+  status: 'draft' | 'voting' | 'completed' | 'published'
+  event_date: string | null
+}
 
 const navigation: { id: Page; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Головна', icon: Home },
@@ -14,6 +22,13 @@ const navigation: { id: Page; label: string; icon: typeof Home }[] = [
   { id: 'results', label: 'Результати', icon: Trophy },
   { id: 'archive', label: 'Архів', icon: Archive },
 ]
+
+const statusLabels: Record<Issue['status'], string> = {
+  draft: 'Підготовка',
+  voting: 'Голосування',
+  completed: 'Завершено',
+  published: 'Опубліковано',
+}
 
 function App() {
   const [page, setPage] = useState<Page>('home')
@@ -79,11 +94,69 @@ function App() {
 }
 
 function HomePage({ onNavigate }: { onNavigate: (page: Page) => void }) {
+  const [issue, setIssue] = useState<Issue | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+
+  useEffect(() => {
+    let isActive = true
+
+    async function loadCurrentIssue() {
+      if (!supabase) {
+        if (isActive) {
+          setLoadError('Supabase ще не налаштовано для цього середовища.')
+          setLoading(false)
+        }
+        return
+      }
+
+      const { data, error } = await supabase
+        .from('issues')
+        .select('id, issue_number, title, status, event_date')
+        .neq('issue_number', 999)
+        .order('issue_number', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (!isActive) return
+
+      if (error) {
+        setLoadError('Не вдалося завантажити дані випуску. Перевірте доступ до таблиці issues у Supabase.')
+      } else {
+        setIssue(data as Issue | null)
+      }
+      setLoading(false)
+    }
+
+    loadCurrentIssue()
+    return () => { isActive = false }
+  }, [])
+
   return (
     <>
       <section className="welcome-row">
         <div><div className="eyebrow"><span /> ВАША МУЗИЧНА СЦЕНА</div><h1>Музика не має<br /><em>кордонів.</em></h1><p className="welcome-copy">Світ талантів, країн і музики — на одній сцені.</p></div>
         <div className="hero-art" aria-hidden="true"><div className="hero-ring ring-one" /><div className="hero-ring ring-two" /><div className="hero-orb"><Music2 size={54} strokeWidth={1.1} /></div><span className="hero-star star-a">✳</span><span className="hero-star star-b">✦</span><span className="hero-orbit-label">EST. GYVATĖVISION</span></div>
+      </section>
+
+      <section className="current-issue-panel">
+        <div className="current-issue-heading">
+          <div><div className="eyebrow">ЗАРАЗ У GYVATĖVISION</div><h2>Поточний випуск</h2></div>
+          {issue && <span className={`issue-status status-${issue.status}`}>{statusLabels[issue.status]}</span>}
+        </div>
+        {loading ? (
+          <p className="issue-message">Завантажуємо дані з Supabase…</p>
+        ) : loadError ? (
+          <p className="issue-message issue-error">{loadError}</p>
+        ) : issue ? (
+          <div className="current-issue-details">
+            <div className="issue-number">#{issue.issue_number}</div>
+            <div className="issue-copy"><strong>{issue.title}</strong><span>{issue.event_date ? new Date(issue.event_date).toLocaleDateString('uk-UA') : 'Дата поки не вказана'}</span></div>
+            <button className="issue-open-button" onClick={() => onNavigate('issues')}>Переглянути випуски <ArrowRight size={16} /></button>
+          </div>
+        ) : (
+          <p className="issue-message">Поки що немає випусків для відображення.</p>
+        )}
       </section>
 
       <section className="section-heading"><div><div className="eyebrow">ПОЧНИ ЗВІДСИ</div><h2>Твій GyvatėVision</h2></div><span className="section-index">01 / 04</span></section>
