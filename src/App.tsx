@@ -4,8 +4,10 @@ import {
   Home, Menu, Music2, Shield, Sparkles, Trophy, Vote, X
 } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
+import AdminPanel from './AdminPanel'
+import type { Session } from '@supabase/supabase-js'
 
-type Page = 'home' | 'issues' | 'voting' | 'results' | 'archive'
+type Page = 'home' | 'issues' | 'voting' | 'results' | 'archive' | 'admin'
 
 type Issue = {
   id: string
@@ -33,6 +35,29 @@ const statusLabels: Record<Issue['status'], string> = {
 function App() {
   const [page, setPage] = useState<Page>('home')
   const [mobileMenu, setMobileMenu] = useState(false)
+  const [session, setSession] = useState<Session | null>(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    supabase.auth.getSession().then(({ data }) => { if (active) setSession(data.session) })
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession))
+    return () => { active = false; listener.subscription.unsubscribe() }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function checkAdmin() {
+      if (!supabase || !session) { setIsAdmin(false); return }
+      const { data } = await supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle()
+      if (active) setIsAdmin(data?.role === 'admin')
+    }
+    void checkAdmin()
+    return () => { active = false }
+  }, [session])
+
+  const visibleNavigation = isAdmin ? [...navigation, { id: 'admin' as Page, label: 'Адмінпанель', icon: Shield }] : navigation
 
   const selectPage = (next: Page) => {
     setPage(next)
@@ -50,7 +75,7 @@ function App() {
 
         <div className="nav-caption">МЕНЮ</div>
         <nav className="main-nav">
-          {navigation.map(({ id, label, icon: Icon }) => (
+          {visibleNavigation.map(({ id, label, icon: Icon }) => (
             <button key={id} className={`nav-link ${page === id ? 'active' : ''}`} onClick={() => selectPage(id)}>
               <Icon size={18} strokeWidth={1.8} /><span>{label}</span>
               {page === id && <span className="active-dot" />}
@@ -72,7 +97,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <button className="icon-button mobile-menu-button" onClick={() => setMobileMenu(true)} aria-label="Відкрити меню"><Menu /></button>
-          <div className="breadcrumb">GYVATĖVISION <ChevronRight size={14} /> <span>{navigation.find(item => item.id === page)?.label}</span></div>
+          <div className="breadcrumb">GYVATĖVISION <ChevronRight size={14} /> <span>{visibleNavigation.find(item => item.id === page)?.label ?? (page === 'admin' ? 'Адмінпанель' : '')}</span></div>
           <div className="topbar-right"><span className="edition-label"><Globe2 size={15} /> МІЖНАРОДНИЙ КОНКУРС</span><div className="avatar">GV</div></div>
         </header>
 
@@ -86,6 +111,7 @@ function App() {
           {page === 'voting' && <PlaceholderPage icon={<Vote />} title="Голосування" description="Тут буде форма голосування з перевіркою правил на сервері Supabase." />}
           {page === 'results' && <PlaceholderPage icon={<Trophy />} title="Результати" description="Тут відображатимуться офіційні результати опублікованих випусків." />}
           {page === 'archive' && <PlaceholderPage icon={<Archive />} title="Архів" description="Історія випусків, учасників, пісень і переможців конкурсу." />}
+          {page === 'admin' && supabase && <AdminPanel supabase={supabase} session={session} onSignOut={() => supabase.auth.signOut()} />}
           <footer className="page-footer"><span>GYVATĖVISION</span><span>МУЗИКА ОБ'ЄДНУЄ СВІТ</span><span>© 2026</span></footer>
         </div>
       </main>
