@@ -57,7 +57,7 @@ function App() {
     return () => { active = false }
   }, [session])
 
-  const visibleNavigation = isAdmin ? [...navigation, { id: 'admin' as Page, label: 'Адмінпанель', icon: Shield }] : navigation
+  const visibleNavigation = [...navigation, { id: 'admin' as Page, label: isAdmin ? 'Адмінпанель' : 'Вхід адміністратора', icon: Shield }]
 
   const selectPage = (next: Page) => {
     setPage(next)
