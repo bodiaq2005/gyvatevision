@@ -111,7 +111,7 @@ function App() {
           {page === 'voting' && <PlaceholderPage icon={<Vote />} title="Голосування" description="Тут буде форма голосування з перевіркою правил на сервері Supabase." />}
           {page === 'results' && <PlaceholderPage icon={<Trophy />} title="Результати" description="Тут відображатимуться офіційні результати опублікованих випусків." />}
           {page === 'archive' && <PlaceholderPage icon={<Archive />} title="Архів" description="Історія випусків, учасників, пісень і переможців конкурсу." />}
-          {page === 'admin' && supabase && <AdminPanel supabase={supabase} session={session} onSignOut={() => supabase.auth.signOut()} />}
+          {page === 'admin' && supabase && <AdminPanel supabase={supabase} session={session} onSignOut={() => { void supabase?.auth.signOut() }} />}
           <footer className="page-footer"><span>GYVATĖVISION</span><span>МУЗИКА ОБ'ЄДНУЄ СВІТ</span><span>© 2026</span></footer>
         </div>
       </main>
