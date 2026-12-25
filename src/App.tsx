@@ -136,7 +136,8 @@ function HomePage({ onNavigate }: { onNavigate: (page: Page) => void }) {
         return
       }
 
-      const { data, error } = await supabase
+      const client = supabase
+      const { data, error } = await client
         .from('issues')
         .select('id, issue_number, title, status, event_date')
         .neq('issue_number', 999)
